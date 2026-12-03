@@ -34,7 +34,16 @@ const BLOCKS = [
   },
   {
     dir: "html-editor",
-    files: ["html-editor.tsx", "html-preview.tsx", "symbol-picker.tsx"],
+    files: [
+      "html-editor.tsx",
+      "html-preview.tsx",
+      "symbol-picker.tsx",
+      "math-to-latex.ts",
+      "office-equation.ts",
+      "metafile.ts",
+      "rich-paste.ts",
+      "docx-import.ts",
+    ],
   },
 ];
 

@@ -75,9 +75,9 @@
       "name": "html-editor",
       "type": "registry:component",
       "title": "HtmlEditor",
-      "description": "A GitHub-style HTML editor with Write/Preview tabs, a tag toolbar, a math/physics/chemistry symbol picker, KaTeX-rendered LaTeX math, keyboard shortcuts, and a fullscreen mode. Preview renders through a sandboxed iframe so scripts never execute.",
+      "description": "A GitHub-style HTML editor with Write/Preview tabs, a tag toolbar, a math/physics/chemistry symbol picker, KaTeX-rendered LaTeX math, paste from Word/PDF with MathType & Word equations converted to LaTeX, .docx import, keyboard shortcuts, and a fullscreen mode. Preview renders through a sandboxed iframe so scripts never execute.",
       "registryDependencies": [],
-      "dependencies": ["lucide-react", "katex"],
+      "dependencies": ["lucide-react", "katex", "jszip", "rtf.js"],
       "files": [
         {
           "path": "registry/default/html-editor/components/html-editor.tsx",
@@ -93,6 +93,31 @@
           "path": "registry/default/html-editor/components/symbol-picker.tsx",
           "type": "registry:component",
           "target": "components/html-editor/symbol-picker.tsx"
+        },
+        {
+          "path": "registry/default/html-editor/components/math-to-latex.ts",
+          "type": "registry:lib",
+          "target": "components/html-editor/math-to-latex.ts"
+        },
+        {
+          "path": "registry/default/html-editor/components/office-equation.ts",
+          "type": "registry:lib",
+          "target": "components/html-editor/office-equation.ts"
+        },
+        {
+          "path": "registry/default/html-editor/components/metafile.ts",
+          "type": "registry:lib",
+          "target": "components/html-editor/metafile.ts"
+        },
+        {
+          "path": "registry/default/html-editor/components/rich-paste.ts",
+          "type": "registry:lib",
+          "target": "components/html-editor/rich-paste.ts"
+        },
+        {
+          "path": "registry/default/html-editor/components/docx-import.ts",
+          "type": "registry:lib",
+          "target": "components/html-editor/docx-import.ts"
         }
       ]
     }

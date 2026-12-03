@@ -24,10 +24,18 @@ import {
   Subscript,
   Sigma,
   SquareFunction,
+  FileUp,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { HtmlPreview } from "@/components/html-editor/html-preview"
 import { SymbolPicker } from "@/components/html-editor/symbol-picker"
+import {
+  convertClipboard,
+  describeStats,
+  isImageOnlyHtml,
+  readClipboard,
+  type RichPasteResult,
+} from "@/components/html-editor/rich-paste"
 
 export interface HtmlEditorProps {
   /** Controlled HTML source. */
@@ -52,6 +60,12 @@ export interface HtmlEditorProps {
   toolbar?: boolean
   /** Autofocus the textarea on mount. */
   autoFocus?: boolean
+  /**
+   * Convert rich pastes (Word, Google Docs, web pages, PDF) into clean HTML,
+   * turning MathType / Word equations and MathML into LaTeX. Hold
+   * Ctrl+Shift+V to paste plain text instead. Default: true.
+   */
+  richPaste?: boolean
   /** Extra class names for the outer container. */
   className?: string
 }
@@ -146,6 +160,7 @@ export function HtmlEditor({
   minHeight = 240,
   disabled = false,
   toolbar = true,
+  richPaste = true,
   autoFocus = false,
   className,
 }: HtmlEditorProps) {
@@ -158,6 +173,10 @@ export function HtmlEditor({
   const [helpOpen, setHelpOpen] = React.useState(false)
   const [symbolsOpen, setSymbolsOpen] = React.useState(false)
   const [isDragActive, setIsDragActive] = React.useState(false)
+  const [status, setStatus] = React.useState<{ text: string; tone: "info" | "warn" } | null>(null)
+  const statusTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const plainPasteRef = React.useRef(false)
+  const docxInputRef = React.useRef<HTMLInputElement>(null)
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
   const helpRef = React.useRef<HTMLDivElement>(null)
@@ -309,8 +328,98 @@ export function HtmlEditor({
     [setValue, focusTextarea, onImageUpload]
   )
 
+  const showStatus = React.useCallback((text: string, tone: "info" | "warn" = "info") => {
+    if (statusTimer.current) clearTimeout(statusTimer.current)
+    setStatus({ text, tone })
+    statusTimer.current = setTimeout(() => setStatus(null), 8000)
+  }, [])
+
+  React.useEffect(() => () => void (statusTimer.current && clearTimeout(statusTimer.current)), [])
+
+  /**
+   * Inserts converted HTML at the current selection. A placeholder keeps the
+   * spot while the conversion (and optional image uploads) run.
+   */
+  const insertConverted = React.useCallback(
+    (label: string, work: Promise<RichPasteResult | null>, onNull?: () => void) => {
+      const el = textareaRef.current
+      if (!el) return
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      const placeholder = `<!-- ${label}… -->`
+      const current = valueRef.current
+      setValue(current.slice(0, start) + placeholder + current.slice(end))
+      focusTextarea(start + placeholder.length, start + placeholder.length)
+
+      const replacePlaceholder = (text: string) => {
+        const latest = valueRef.current
+        const idx = latest.indexOf(placeholder)
+        if (idx === -1) return
+        setValue(latest.slice(0, idx) + text + latest.slice(idx + placeholder.length))
+        focusTextarea(idx + text.length, idx + text.length)
+      }
+
+      work
+        .then(async (result) => {
+          if (!result) {
+            replacePlaceholder("")
+            onNull?.()
+            return
+          }
+          let html = result.html
+          if (onImageUpload) {
+            // move embedded pictures to the host's storage
+            const dataUrls = Array.from(new Set(html.match(/data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+/g) ?? []))
+            await Promise.all(
+              dataUrls.map(async (url, i) => {
+                try {
+                  const blob = await (await fetch(url)).blob()
+                  const ext = blob.type.split("/")[1]?.replace("svg+xml", "svg") ?? "png"
+                  const uploaded = await onImageUpload(new File([blob], `pasted-${i + 1}.${ext}`, { type: blob.type }))
+                  html = html.split(url).join(uploaded)
+                } catch {
+                  /* keep the inline data URL */
+                }
+              })
+            )
+          }
+          replacePlaceholder(html)
+          showStatus(describeStats(result.stats), result.stats.missing ? "warn" : "info")
+        })
+        .catch((err: unknown) => {
+          replacePlaceholder("")
+          showStatus(`Gagal memproses: ${err instanceof Error ? err.message : String(err)}`, "warn")
+        })
+    },
+    [setValue, focusTextarea, onImageUpload, showStatus]
+  )
+
+  const importDocxFile = React.useCallback(
+    (file: File) => {
+      const work = import("@/components/html-editor/docx-import").then(({ importDocx }) => importDocx(file))
+      insertConverted(`Mengimpor ${file.name}`, work)
+    },
+    [insertConverted]
+  )
+
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const plain = plainPasteRef.current
+    plainPasteRef.current = false
     const files = getPastedImageFiles(e.clipboardData)
+    const payload = readClipboard(e.clipboardData)
+
+    if (richPaste && !plain && !(files.length && (!payload.html || isImageOnlyHtml(payload.html)))) {
+      if (payload.html || payload.text) {
+        e.preventDefault()
+        const text = payload.text
+        insertConverted("Menempel", convertClipboard(payload), () => {
+          // nothing to convert: behave like a normal paste
+          if (text) insertAtCursor(text)
+        })
+        return
+      }
+    }
+
     if (files.length === 0) return
     e.preventDefault()
     for (const file of files) {
@@ -326,8 +435,14 @@ export function HtmlEditor({
   }
 
   const handleDrop = async (e: React.DragEvent<HTMLTextAreaElement>) => {
-    const files = getDroppedImageFiles(e.dataTransfer)
     setIsDragActive(false)
+    const docx = Array.from(e.dataTransfer.files).find((f) => /\.docx$/i.test(f.name))
+    if (docx) {
+      e.preventDefault()
+      importDocxFile(docx)
+      return
+    }
+    const files = getDroppedImageFiles(e.dataTransfer)
     if (files.length === 0) return
     e.preventDefault()
     for (const file of files) {
@@ -376,6 +491,11 @@ export function HtmlEditor({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const meta = e.metaKey || e.ctrlKey
+    if (meta && e.shiftKey && e.key.toLowerCase() === "v") {
+      // Ctrl+Shift+V: paste as plain text, no conversion
+      plainPasteRef.current = true
+      return
+    }
     if (meta && e.key.toLowerCase() === "b") {
       e.preventDefault()
       wrapSelection("<strong>", "</strong>", "bold text")
@@ -450,6 +570,7 @@ export function HtmlEditor({
       { icon: Code, label: "Code block", onClick: insertCodeBlock },
       { icon: TableIcon, label: "Table", onClick: insertTable },
       { icon: Minus, label: "Horizontal rule", onClick: insertHr },
+      { icon: FileUp, label: "Import Word (.docx)", onClick: () => docxInputRef.current?.click() },
     ],
   ]
 
@@ -582,9 +703,20 @@ export function HtmlEditor({
               style={{ minHeight, height: fullscreen ? "100%" : minHeight }}
               className="w-full resize-none bg-transparent p-4 font-mono text-sm leading-relaxed outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
             />
+            <input
+              ref={docxInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) importDocxFile(file)
+                e.target.value = ""
+              }}
+            />
             {isDragActive && (
               <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5 text-sm font-medium text-primary">
-                Drop image to upload
+                Drop image or .docx file
               </div>
             )}
           </div>
@@ -596,7 +728,15 @@ export function HtmlEditor({
 
         {/* Footer */}
         <div className="flex items-center justify-between gap-2 border-t bg-muted/20 px-3 py-1.5 text-[11px] text-muted-foreground">
-          <span>Preview is sandboxed · LaTeX math via $$…$$ · paste or drop images to attach</span>
+          {status ? (
+            <span className={cn("truncate", status.tone === "warn" ? "text-amber-600 dark:text-amber-400" : "text-foreground")}>
+              {status.text}
+            </span>
+          ) : (
+            <span className="truncate">
+              Preview is sandboxed · LaTeX via $$…$$ · paste from Word/PDF or drop a .docx · Ctrl+Shift+V = plain paste
+            </span>
+          )}
           <span className="font-mono">
             {charCount} chars · {lineCount} lines
           </span>

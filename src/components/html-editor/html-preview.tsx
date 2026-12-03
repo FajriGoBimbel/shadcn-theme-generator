@@ -114,6 +114,8 @@ const BASE_STYLES = `
   blockquote { margin: 0; padding-left: 12px; border-left: 3px solid #d4d4d4; color: #525252; }
   hr { border: none; border-top: 1px solid #e5e5e5; }
   .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+  .katex { padding: 0 0.12em; }
+  mark { background: #fef3c7; color: #92400e; padding: 0 4px; border-radius: 3px; }
   math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math, serif; font-size: 1.1em; }
   .katex-display math { display: block; text-align: center; }
 `
