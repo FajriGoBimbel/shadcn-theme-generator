@@ -20,6 +20,7 @@ import {
   Maximize2,
   Minimize2,
   HelpCircle,
+  Workflow,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { MarkdownRenderer } from "@/components/markdown-editor/markdown-renderer"
@@ -120,9 +121,9 @@ function ToolbarDivider() {
 
 /**
  * MarkdownEditor — a GitHub-style markdown editor with Write / Preview tabs,
- * a formatting toolbar, keyboard shortcuts, and a fullscreen mode. Self
- * contained: only depends on lucide-react, the `cn` helper, and the
- * companion `MarkdownRenderer`. No extra runtime dependencies.
+ * a formatting toolbar, keyboard shortcuts, and a fullscreen mode. Depends on
+ * lucide-react, the `cn` helper, and the companion `MarkdownRenderer`
+ * (which lazy-loads mermaid only when a ```mermaid block is previewed).
  */
 export function MarkdownEditor({
   value: controlledValue,
@@ -339,6 +340,17 @@ export function MarkdownEditor({
     insertAtCursor(block, codeStart, codeEnd)
   }, [value, insertAtCursor])
 
+  const insertMermaid = React.useCallback(() => {
+    const el = textareaRef.current
+    if (!el) return
+    const start = el.selectionStart
+    const needsLeadingBreak = start > 0 && value[start - 1] !== "\n"
+    const body = "flowchart TD\n  A[Start] --> B{Decision}\n  B -->|Yes| C[Done]\n  B -->|No| A"
+    const block = `${needsLeadingBreak ? "\n" : ""}\`\`\`mermaid\n${body}\n\`\`\`\n`
+    const bodyStart = start + (needsLeadingBreak ? 1 : 0) + 11
+    insertAtCursor(block, bodyStart, bodyStart + body.length)
+  }, [value, insertAtCursor])
+
   const insertTable = React.useCallback(() => {
     const el = textareaRef.current
     if (!el) return
@@ -417,6 +429,7 @@ export function MarkdownEditor({
     ],
     [
       { icon: Code, label: "Code block", onClick: insertCodeBlock },
+      { icon: Workflow, label: "Mermaid diagram", onClick: insertMermaid },
       { icon: TableIcon, label: "Table", onClick: insertTable },
       { icon: Minus, label: "Horizontal rule", onClick: insertHr },
     ],

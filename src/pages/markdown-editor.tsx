@@ -186,11 +186,19 @@ A GitHub-style editor with **live preview**, a formatting toolbar, and keyboard 
 | Tables | ✅ |
 | Task lists | ✅ |
 | Fenced code | ✅ |
+| Mermaid diagrams | ✅ |
 
 \`\`\`ts
 export function greet(name: string) {
   return \`Hello, \${name}!\`
 }
+\`\`\`
+
+\`\`\`mermaid
+flowchart LR
+  A[Write] --> B{Preview}
+  B -->|Looks good| C[Ship it]
+  B -->|Needs work| A
 \`\`\`
 `
 

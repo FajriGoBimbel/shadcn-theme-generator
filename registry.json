@@ -55,9 +55,9 @@
       "name": "markdown-editor",
       "type": "registry:component",
       "title": "MarkdownEditor",
-      "description": "A GitHub-style markdown editor with Write/Preview tabs, a formatting toolbar, keyboard shortcuts, and a fullscreen mode, backed by a zero-dependency markdown-to-React renderer (headings, emphasis, lists, task lists, tables, code blocks, links, images).",
+      "description": "A GitHub-style markdown editor with Write/Preview tabs, a formatting toolbar, keyboard shortcuts, and a fullscreen mode, backed by a markdown-to-React renderer (headings, emphasis, lists, task lists, tables, code blocks, links, images) plus Mermaid diagrams rendered from ```mermaid code blocks.",
       "registryDependencies": [],
-      "dependencies": ["lucide-react"],
+      "dependencies": ["lucide-react", "mermaid"],
       "files": [
         {
           "path": "registry/default/markdown-editor/components/markdown-editor.tsx",

@@ -574,6 +574,9 @@ function renderBlocks(blocks: BlockNode[], keyPrefix: string): React.ReactNode[]
           </blockquote>
         )
       case "code":
+        if (block.lang?.toLowerCase() === "mermaid") {
+          return <MermaidBlock key={key} code={block.value} />
+        }
         return (
           <div key={key} className="my-3 overflow-hidden rounded-lg border bg-muted/50">
             {block.lang && (
@@ -649,6 +652,95 @@ function renderBlocks(blocks: BlockNode[], keyPrefix: string): React.ReactNode[]
   })
 }
 
+// ─── Mermaid diagrams ───────────────────────────────────────────────────────
+
+type MermaidApi = typeof import("mermaid").default
+
+let mermaidPromise: Promise<MermaidApi> | null = null
+function loadMermaid(): Promise<MermaidApi> {
+  // Lazy-loaded so pages without diagrams never pay for the mermaid bundle.
+  mermaidPromise ??= import("mermaid").then((m) => m.default)
+  return mermaidPromise
+}
+
+let mermaidIdCounter = 0
+
+function useIsDark(): boolean {
+  const get = () => typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+  const [dark, setDark] = React.useState(get)
+  React.useEffect(() => {
+    const observer = new MutationObserver(() => setDark(get()))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+    return () => observer.disconnect()
+  }, [])
+  return dark
+}
+
+function MermaidBlock({ code }: { code: string }) {
+  const isDark = useIsDark()
+  const [svg, setSvg] = React.useState<string | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    let cancelled = false
+    const id = `mermaid-${++mermaidIdCounter}`
+    const timer = window.setTimeout(async () => {
+      try {
+        const mermaid = await loadMermaid()
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: isDark ? "dark" : "default",
+          fontFamily: "inherit",
+        })
+        const { svg } = await mermaid.render(id, code)
+        if (!cancelled) {
+          setSvg(svg)
+          setError(null)
+        }
+      } catch (err) {
+        // Mermaid leaves its error placeholder in <body> on failure.
+        document.getElementById(`d${id}`)?.remove()
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      }
+    }, 150)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [code, isDark])
+
+  if (error) {
+    return (
+      <div className="my-3 overflow-hidden rounded-lg border border-destructive/40 bg-destructive/5">
+        <div className="border-b border-destructive/30 px-3 py-1 font-mono text-[11px] text-destructive">
+          mermaid · syntax error
+        </div>
+        <pre className="overflow-x-auto p-3 text-xs leading-relaxed text-destructive whitespace-pre-wrap">{error}</pre>
+        <pre className="overflow-x-auto border-t border-destructive/20 p-3 text-xs leading-relaxed">
+          <code className="font-mono">{code}</code>
+        </pre>
+      </div>
+    )
+  }
+
+  if (svg === null) {
+    return (
+      <div className="my-3 flex h-24 items-center justify-center rounded-lg border bg-muted/30 text-xs text-muted-foreground">
+        Rendering diagram…
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="my-3 flex justify-center overflow-x-auto rounded-lg border bg-background p-4 [&_svg]:h-auto [&_svg]:max-w-full"
+      // Safe: mermaid renders with securityLevel "strict", which sanitizes labels and disables scripts/click handlers.
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  )
+}
+
 // ─── Public component ───────────────────────────────────────────────────────
 
 export interface MarkdownRendererProps {
@@ -662,7 +754,9 @@ export interface MarkdownRendererProps {
  * MarkdownRenderer — renders a GitHub-flavored markdown subset (headings,
  * emphasis, strikethrough, inline/fenced code, links, images, autolinks,
  * block quotes, ordered/unordered/task lists, tables, and rules) straight
- * to React elements. No `dangerouslySetInnerHTML` — safe by construction.
+ * to React elements. ```mermaid fenced blocks render as diagrams (mermaid is
+ * lazy-loaded, sandboxed with securityLevel "strict"). Everything else avoids
+ * `dangerouslySetInnerHTML` — safe by construction.
  */
 export function MarkdownRenderer({ content, className }: MarkdownRendererProps) {
   const blocks = React.useMemo(() => parseBlocks(content), [content])
