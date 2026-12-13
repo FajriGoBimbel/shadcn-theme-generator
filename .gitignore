@@ -24,3 +24,8 @@ npm-debug.log*
 
 # TypeScript cache
 *.tsbuildinfo
+
+# Use bun only
+package-lock.json
+yarn.lock
+pnpm-lock.yaml

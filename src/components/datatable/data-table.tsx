@@ -3,6 +3,7 @@
 import {
   ColumnDef,
   flexRender,
+  Header,
   getCoreRowModel,
   getPaginationRowModel,
   getSortedRowModel,
@@ -25,6 +26,83 @@ import { cn } from "@/lib/utils"
 
 type ExtendedColumnDef<TData, TValue> = ColumnDef<TData, TValue> & {
   sortable?: boolean
+  /** Extra classes for the header cell, e.g. "w-[240px]" or "min-w-[180px]" */
+  headerClassName?: string
+}
+
+/**
+ * Header label: long names wrap to max 2 lines (full text in tooltip),
+ * sort icon sits in a fixed slot so headers stay aligned.
+ * Sort cycles: none → asc → desc → none.
+ */
+function HeaderLabel<TData>({
+  header,
+  isGroup,
+  onSort,
+}: {
+  header: Header<TData, unknown>
+  isGroup: boolean
+  onSort: (sorting: SortingState) => void
+}) {
+  const column = header.column
+  const canSort = column.getCanSort()
+  const sorted = column.getIsSorted()
+  const rawHeader = column.columnDef.header
+  const title = typeof rawHeader === "string" ? rawHeader : undefined
+
+  const label = (
+    <span
+      title={title}
+      className={cn(
+        "line-clamp-2 max-w-[14rem] break-words text-xs font-semibold uppercase leading-snug tracking-wider",
+        isGroup ? "text-center" : "text-left"
+      )}
+    >
+      {flexRender(rawHeader, header.getContext())}
+    </span>
+  )
+
+  if (!canSort) {
+    return (
+      <div className={cn("flex items-center px-1", isGroup && "justify-center")}>{label}</div>
+    )
+  }
+
+  const handleSort = () => {
+    if (!sorted) onSort([{ id: column.id, desc: false }])
+    else if (sorted === "asc") onSort([{ id: column.id, desc: true }])
+    else onSort([])
+  }
+
+  const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown
+
+  return (
+    <button
+      type="button"
+      onClick={handleSort}
+      title={
+        (title ? title + " — " : "") +
+        (!sorted ? "Sort ascending" : sorted === "asc" ? "Sort descending" : "Clear sort")
+      }
+      className={cn(
+        "group/sort flex w-full select-none items-center justify-between gap-2 rounded-md px-1 py-1 text-left outline-none transition-colors",
+        "hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+        sorted ? "text-foreground" : "text-muted-foreground"
+      )}
+    >
+      {label}
+      <span
+        className={cn(
+          "flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors",
+          sorted
+            ? "bg-primary/10 text-primary"
+            : "text-muted-foreground/40 group-hover/sort:text-muted-foreground"
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+    </button>
+  )
 }
 
 interface DataTableProps<TData, TValue> {
@@ -182,10 +260,12 @@ export function DataTable<TData, TValue>({
             {
               header: "No",
               accessorKey: "no",
-              cell: ({ row }: any) => {
+              cell: ({ row, table: t }: any) => {
                 const pageIndex = paginationState?.pageIndex ?? 0
                 const pageSize = paginationState?.pageSize ?? 10
-                const index = row.index + pageIndex * pageSize + 1
+                // position in the currently displayed (sorted) rows, not the original data index
+                const position = t.getRowModel().rows.findIndex((r: any) => r.id === row.id)
+                const index = position + pageIndex * pageSize + 1
                 return (
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
                     {index}
@@ -273,11 +353,22 @@ export function DataTable<TData, TValue>({
                 <TableHead
                   key={header.id}
                   colSpan={header?.colSpan}
+                  aria-sort={
+                    header.column.getIsSorted() === "asc"
+                      ? "ascending"
+                      : header.column.getIsSorted() === "desc"
+                        ? "descending"
+                        : header.column.getCanSort()
+                          ? "none"
+                          : undefined
+                  }
                   className={cn(
-                    "h-11",
+                    "h-11 py-1.5 align-middle whitespace-normal",
                     header.id === "select" && isSelect
                       ? "w-[52px] bg-muted/50 sticky left-0 z-10"
-                      : "border-border/40 border-r last:border-r-0"
+                      : "border-border/40 border-r last:border-r-0",
+                    header.column.id === "no" && "w-14",
+                    (header.column.columnDef as any).headerClassName
                   )}
                 >
                   {header.id === "select" && isSelect && data !== undefined ? (
@@ -317,39 +408,14 @@ export function DataTable<TData, TValue>({
                       </div>
                     </div>
                   ) : header.isPlaceholder ? null : (
-                    <div
-                      className={cn(
-                        "flex items-center gap-1 select-none",
-                        header.column.getCanSort() && "cursor-pointer hover:text-foreground transition-colors",
-                        headerGroup.depth === indexEnd ? "" : "justify-center"
-                      )}
-                      onClick={() => {
-                        if (!header.column.getCanSort()) return
-
-                        const isAsc = header.column.getIsSorted() === "asc"
-                        const newSorting = [{ id: header.id, desc: isAsc }]
-                        setSorting(newSorting)
-                        onSortingChange?.(newSorting)
+                    <HeaderLabel
+                      header={header}
+                      isGroup={headerGroup.depth !== indexEnd}
+                      onSort={(next) => {
+                        setSorting(next)
+                        onSortingChange?.(next)
                       }}
-                    >
-                      <span className="text-xs font-semibold uppercase tracking-wider">
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                      </span>
-
-                      {header.column.getCanSort() && (
-                        <span className="ml-1">
-                          {header.column.getIsSorted() === "asc" && (
-                            <ArrowUp className="h-3.5 w-3.5 text-primary" />
-                          )}
-                          {header.column.getIsSorted() === "desc" && (
-                            <ArrowDown className="h-3.5 w-3.5 text-primary" />
-                          )}
-                          {!header.column.getIsSorted() && (
-                            <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/50" />
-                          )}
-                        </span>
-                      )}
-                    </div>
+                    />
                   )}
                 </TableHead>
               ))}

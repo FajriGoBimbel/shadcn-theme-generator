@@ -12,7 +12,7 @@ import {
 import { cn } from "@/lib/utils"
 import { motion } from "framer-motion"
 import { ChevronRight } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 interface BasicPaginationProps {
   totalPages: number
@@ -34,6 +34,11 @@ export default function BasicPagination({
   showDemo = false,
 }: BasicPaginationProps) {
   const [currentPage, setCurrentPage] = useState(initialPage)
+
+  // Keep in sync when the parent changes the page (e.g. after changing rows per page)
+  useEffect(() => {
+    setCurrentPage(initialPage)
+  }, [initialPage])
 
   // Generate page numbers array
   const generatePagination = () => {
@@ -112,7 +117,9 @@ export default function BasicPagination({
     }
 
     // Default variant
-    return isActive ? "bg-primary text-primary-foreground dark:text-primary" : "hover:bg-muted"
+    return isActive
+      ? "border-primary bg-primary text-primary-foreground font-semibold shadow-sm hover:bg-primary/90 hover:text-primary-foreground"
+      : "text-muted-foreground hover:bg-muted hover:text-foreground"
   }
 
   const PaginationComponent = (

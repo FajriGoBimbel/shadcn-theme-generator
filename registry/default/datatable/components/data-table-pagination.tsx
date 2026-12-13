@@ -18,16 +18,17 @@ export function DataTablePagination<TData>({
 }: DataTablePaginationProps<TData>) {
   const pageIndex = table.getState().pagination.pageIndex
   const pageSize = table.getState().pagination.pageSize
-  const currentRows = table.getFilteredRowModel().rows.length
+  const currentRows = table.getRowModel().rows.length
+  const total = total_data ?? table.getPrePaginationRowModel().rows.length
 
-  const startRecord = pageIndex * pageSize + 1
-  const endRecord = pageIndex * pageSize + currentRows
+  const startRecord = total === 0 ? 0 : pageIndex * pageSize + 1
+  const endRecord = Math.min(pageIndex * pageSize + currentRows, total)
 
   return (
     <div className="flex items-center justify-between px-4 py-3">
       {showSelected && (
         <div className="text-muted-foreground hidden flex-1 text-sm lg:flex">
-          Record {startRecord} - {endRecord} of {total_data}
+          Record {startRecord} - {endRecord} of {total}
         </div>
       )}
       <div className="hidden items-center gap-2 lg:flex">

@@ -103,7 +103,7 @@ const columns = [
   },
   {
     accessorKey: "joined",
-    header: "Joined",
+    header: "Registration Date to the Organization",
     sortable: true,
   },
 ]
