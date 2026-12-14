@@ -15,6 +15,9 @@ import {
   Terminal,
   FileCode2,
   Layers,
+  Pin,
+  RotateCcw,
+  Type,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -61,6 +64,7 @@ const columns = [
     accessorKey: "name",
     header: "Name",
     sortable: true,
+    pinned: "left" as const,
     cell: ({ row }: any) => (
       <div className="font-medium">{row.getValue("name")}</div>
     ),
@@ -107,6 +111,74 @@ const columns = [
     sortable: true,
   },
 ]
+
+// ─── Wide Data (Column Freezing Demo) ─────────────────────────────────────────
+
+type Employee = {
+  code: string
+  name: string
+  department: string
+  position: string
+  email: string
+  phone: string
+  city: string
+  joined: string
+  salary: number
+  score: number
+  status: "active" | "leave" | "probation"
+}
+
+const employees: Employee[] = [
+  { code: "EMP-001", name: "Andi Pratama", department: "Engineering", position: "Senior Frontend Engineer", email: "andi.pratama@company.co", phone: "+62 812-1111-2201", city: "Jakarta", joined: "2019-03-11", salary: 28500000, score: 92.4, status: "active" },
+  { code: "EMP-002", name: "Siti Rahmawati", department: "Product", position: "Product Manager", email: "siti.rahma@company.co", phone: "+62 812-1111-2202", city: "Bandung", joined: "2020-07-01", salary: 31000000, score: 88.1, status: "active" },
+  { code: "EMP-003", name: "Budi Santoso", department: "Engineering", position: "Backend Engineer", email: "budi.santoso@company.co", phone: "+62 812-1111-2203", city: "Surabaya", joined: "2021-01-18", salary: 22000000, score: 79.6, status: "leave" },
+  { code: "EMP-004", name: "Dewi Lestari", department: "Design", position: "UI/UX Designer", email: "dewi.lestari@company.co", phone: "+62 812-1111-2204", city: "Yogyakarta", joined: "2022-05-09", salary: 18500000, score: 85.3, status: "active" },
+  { code: "EMP-005", name: "Rizky Hidayat", department: "Engineering", position: "DevOps Engineer", email: "rizky.hidayat@company.co", phone: "+62 812-1111-2205", city: "Jakarta", joined: "2023-02-20", salary: 24000000, score: 74.9, status: "probation" },
+  { code: "EMP-006", name: "Putri Ayu Maharani", department: "Marketing", position: "Growth Marketing Lead", email: "putri.maharani@company.co", phone: "+62 812-1111-2206", city: "Denpasar", joined: "2018-11-30", salary: 26500000, score: 90.2, status: "active" },
+  { code: "EMP-007", name: "Fajar Nugroho", department: "Finance", position: "Financial Analyst", email: "fajar.nugroho@company.co", phone: "+62 812-1111-2207", city: "Semarang", joined: "2020-09-14", salary: 19000000, score: 81.7, status: "active" },
+  { code: "EMP-008", name: "Nadia Kusuma", department: "People", position: "HR Business Partner", email: "nadia.kusuma@company.co", phone: "+62 812-1111-2208", city: "Malang", joined: "2024-04-02", salary: 17000000, score: 70.5, status: "probation" },
+]
+
+const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 })
+
+const employeeColumns = [
+  { accessorKey: "code", header: "Employee ID", sortable: true, pinned: "left" as const,
+    cell: ({ row }: any) => <span className="font-mono text-xs text-muted-foreground">{row.getValue("code")}</span> },
+  { accessorKey: "name", header: "Full Name", sortable: true, pinned: "left" as const,
+    cell: ({ row }: any) => <span className="font-medium">{row.getValue("name")}</span> },
+  { accessorKey: "department", header: "Department", sortable: true },
+  { accessorKey: "position", header: "Position / Job Title", sortable: true },
+  { accessorKey: "email", header: "Work Email Address", sortable: true },
+  { accessorKey: "phone", header: "Phone Number" },
+  { accessorKey: "city", header: "Office Location", sortable: true },
+  { accessorKey: "joined", header: "Date Joined the Company", sortable: true },
+  { accessorKey: "salary", header: "Monthly Base Salary (Before Tax and Allowances)", sortable: true,
+    cell: ({ row }: any) => <span className="tabular-nums">{rupiah.format(row.getValue("salary"))}</span> },
+  { accessorKey: "score", header: "Annual Performance Score", sortable: true,
+    cell: ({ row }: any) => <span className="tabular-nums">{(row.getValue("score") as number).toFixed(1)}</span> },
+  { accessorKey: "status", header: "Status", sortable: true, pinned: "right" as const,
+    cell: ({ row }: any) => {
+      const status = row.getValue("status") as Employee["status"]
+      return (
+        <Badge
+          variant="secondary"
+          className={cn(
+            "capitalize",
+            status === "active" && "bg-green-500/15 text-green-700 dark:text-green-400",
+            status === "leave" && "bg-gray-500/15 text-muted-foreground",
+            status === "probation" && "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400"
+          )}
+        >
+          {status}
+        </Badge>
+      )
+    } },
+]
+
+const initialFrozen = {
+  left: employeeColumns.filter((c) => c.pinned === "left").map((c) => c.accessorKey),
+  right: employeeColumns.filter((c) => c.pinned === "right").map((c) => c.accessorKey),
+}
 
 // ─── Copy Button Component ──────────────────────────────────────────────────────
 
@@ -244,6 +316,10 @@ function CodeBlock({ code, filename, language = "tsx" }: { code: string; filenam
 export function DataTablePage() {
   const [selectedRows, setSelectedRows] = useState<User[]>([])
   const [isLoading, setIsLoading] = useState(false)
+  const [frozen, setFrozen] = useState<{ left?: string[]; right?: string[] }>(initialFrozen)
+  const [freezeDemoKey, setFreezeDemoKey] = useState(0)
+  const columnLabel = (id: string) =>
+    employeeColumns.find((c) => c.accessorKey === id)?.header ?? id
 
   const handleLoadingDemo = () => {
     setIsLoading(true)
@@ -338,7 +414,8 @@ export function DataTablePage() {
             Try it out
           </h2>
           <p className="text-muted-foreground max-w-xl mx-auto">
-            Interactive demo with sorting, pagination, and row selection. Click column headers to sort.
+            Interactive demo with sorting, pagination, and row selection. Click a column header to sort
+            (ascending → descending → off), or hover it and click the pin icon to freeze it.
           </p>
         </div>
 
@@ -380,6 +457,65 @@ export function DataTablePage() {
         </div>
       </section>
 
+      {/* Column Freezing Demo */}
+      <section className="container mx-auto px-6 py-12">
+        <div className="text-center mb-8">
+          <Badge variant="secondary" className="mb-3">Column Freezing</Badge>
+          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl mb-2">
+            Freeze any column
+          </h2>
+          <p className="text-muted-foreground max-w-xl mx-auto">
+            A wide table with long column names. Scroll horizontally: frozen columns stay in place.
+            Hover any header and click <Pin className="inline h-3.5 w-3.5 -mt-0.5" /> to freeze it left, right, or unfreeze it.
+          </p>
+        </div>
+
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-medium text-muted-foreground">Frozen left:</span>
+            {frozen.left?.length ? (
+              frozen.left.map((id) => (
+                <Badge key={id} variant="secondary" className="gap-1 font-normal">
+                  <Pin className="h-3 w-3" /> {columnLabel(id)}
+                </Badge>
+              ))
+            ) : (
+              <span className="text-muted-foreground/60">none</span>
+            )}
+            <span className="ml-2 font-medium text-muted-foreground">Frozen right:</span>
+            {frozen.right?.length ? (
+              frozen.right.map((id) => (
+                <Badge key={id} variant="secondary" className="gap-1 font-normal">
+                  <Pin className="h-3 w-3" /> {columnLabel(id)}
+                </Badge>
+              ))
+            ) : (
+              <span className="text-muted-foreground/60">none</span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto h-7 gap-1.5 text-xs"
+              onClick={() => {
+                setFrozen(initialFrozen)
+                setFreezeDemoKey((k) => k + 1)
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
+          </div>
+
+          <DataTable
+            key={freezeDemoKey}
+            columns={employeeColumns}
+            data={employees}
+            isSelect={true}
+            onColumnPinningChange={setFrozen}
+          />
+        </div>
+      </section>
+
       {/* Features Section */}
       <section className="container mx-auto px-6 py-16">
         <div className="text-center mb-12">
@@ -392,9 +528,11 @@ export function DataTablePage() {
           </p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-w-5xl mx-auto">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 max-w-5xl mx-auto">
           {[
-            { icon: ArrowUpDown, title: "Sorting", desc: "Click column headers to sort ascending/descending. Supports manual server-side sorting." },
+            { icon: ArrowUpDown, title: "Sorting", desc: "Click a header to cycle ascending, descending, and off. Supports server-side sorting." },
+            { icon: Pin, title: "Column Freezing", desc: "Freeze any column to the left or right, from the header or via the pinned option." },
+            { icon: Type, title: "Long Headers", desc: "Long column names wrap to two lines, with the full name in a tooltip." },
             { icon: ListFilter, title: "Pagination", desc: "Built-in animated pagination with configurable page sizes and server-side support." },
             { icon: CheckSquare, title: "Row Selection", desc: "Checkbox-based row selection with select all. Get selected data via callback." },
             { icon: Hash, title: "Sequence Number", desc: "Auto-generated row numbers that respect pagination offset." },
@@ -432,6 +570,7 @@ export function DataTablePage() {
               <TabsTrigger value="basic">Basic Usage</TabsTrigger>
               <TabsTrigger value="pagination">With Pagination</TabsTrigger>
               <TabsTrigger value="selection">Row Selection</TabsTrigger>
+              <TabsTrigger value="freeze">Freeze Columns</TabsTrigger>
               <TabsTrigger value="api">Props API</TabsTrigger>
             </TabsList>
 
@@ -530,6 +669,37 @@ export default function UsersPage() {
               />
             </TabsContent>
 
+            <TabsContent value="freeze">
+              <CodeBlock
+                filename="page.tsx"
+                code={`import { DataTable } from "@/components/datatable/data-table"
+
+const columns = [
+  // frozen on first render
+  { accessorKey: "code", header: "Employee ID", pinned: "left" },
+  { accessorKey: "name", header: "Full Name", pinned: "left", sortable: true },
+  { accessorKey: "email", header: "Work Email Address" },
+  { accessorKey: "salary", header: "Monthly Base Salary (Before Tax)", sortable: true },
+  { accessorKey: "status", header: "Status", pinned: "right" },
+  // this one can never be frozen
+  { accessorKey: "notes", header: "Notes", enablePinning: false },
+]
+
+export default function EmployeesPage() {
+  return (
+    <DataTable
+      columns={columns}
+      data={employees}
+      // users can freeze/unfreeze any column from the header pin menu
+      enableColumnPinning={true}
+      onColumnPinningChange={(pinning) => console.log(pinning)}
+      // => { left: ["code", "name"], right: ["status"] }
+    />
+  )
+}`}
+              />
+            </TabsContent>
+
             <TabsContent value="api">
               <div className="rounded-xl border overflow-hidden">
                 <div className="border-b bg-muted/40 px-4 py-2.5">
@@ -547,7 +717,7 @@ export default function UsersPage() {
                     </thead>
                     <tbody className="font-mono text-xs">
                       {[
-                        { prop: "columns", type: "ColumnDef[]", def: "required", desc: "Column definitions with sortable option" },
+                        { prop: "columns", type: "ColumnDef[]", def: "required", desc: "Column definitions. Extra keys: sortable, pinned (\"left\" | \"right\"), headerClassName" },
                         { prop: "data", type: "TData[]", def: "required", desc: "Array of data to display" },
                         { prop: "pagination", type: "PaginationConfig", def: "undefined", desc: "Pagination configuration object" },
                         { prop: "loading", type: "boolean", def: "false", desc: "Show skeleton loading state" },
@@ -555,6 +725,8 @@ export default function UsersPage() {
                         { prop: "isSequenceNumber", type: "boolean", def: "true", desc: "Show auto row numbers" },
                         { prop: "onSelect", type: "(rows: TData[]) => void", def: "undefined", desc: "Callback when selection changes" },
                         { prop: "onSortingChange", type: "(sorting: SortingState) => void", def: "undefined", desc: "Callback for server-side sorting" },
+                        { prop: "enableColumnPinning", type: "boolean", def: "true", desc: "Show the freeze (pin) button on column headers" },
+                        { prop: "onColumnPinningChange", type: "(pinning: ColumnPinningState) => void", def: "undefined", desc: "Callback when frozen columns change" },
                       ].map((row) => (
                         <tr key={row.prop} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                           <td className="px-4 py-2.5 text-primary font-semibold">{row.prop}</td>

@@ -1,7 +1,9 @@
 "use client"
 
 import {
+  Column,
   ColumnDef,
+  ColumnPinningState,
   flexRender,
   Header,
   getCoreRowModel,
@@ -21,13 +23,106 @@ import {
 import React from "react"
 import { DataTablePagination } from "@/components/datatable/data-table-pagination"
 import { SkeletonTable } from "@/components/datatable/skeleton-table"
-import { ArrowDown, ArrowUp, ArrowUpDown, Minus } from "lucide-react"
+import {
+  ArrowDown,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  ArrowUp,
+  ArrowUpDown,
+  Minus,
+  Pin,
+  PinOff,
+} from "lucide-react"
 import { cn } from "@/lib/utils"
 
 type ExtendedColumnDef<TData, TValue> = ColumnDef<TData, TValue> & {
   sortable?: boolean
   /** Extra classes for the header cell, e.g. "w-[240px]" or "min-w-[180px]" */
   headerClassName?: string
+  /** Freeze this column on first render */
+  pinned?: "left" | "right"
+}
+
+// Opaque backgrounds for frozen cells (they sit on top of scrolled content)
+const PINNED_HEAD_BG = "bg-[color-mix(in_oklab,var(--color-muted)_50%,var(--color-card))]"
+const PINNED_CELL_BG = "bg-card group-hover/row:bg-[color-mix(in_oklab,var(--color-muted)_50%,var(--color-card))]"
+const PINNED_CELL_SELECTED_BG =
+  "bg-[color-mix(in_oklab,var(--color-primary)_3%,var(--color-card))] group-hover/row:bg-[color-mix(in_oklab,var(--color-primary)_6%,var(--color-card))]"
+
+/** Small menu in the header to freeze / unfreeze a column. */
+function PinMenu<TData>({
+  column,
+  onPin,
+}: {
+  column: Column<TData, unknown>
+  onPin: (side: "left" | "right" | false) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const ref = React.useRef<HTMLDivElement>(null)
+  const pinned = column.getIsPinned()
+
+  React.useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
+    document.addEventListener("mousedown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  const items = [
+    { side: "left" as const, label: "Freeze left", icon: ArrowLeftToLine },
+    { side: "right" as const, label: "Freeze right", icon: ArrowRightToLine },
+    ...(pinned ? [{ side: false as const, label: "Unfreeze", icon: PinOff }] : []),
+  ].filter((i) => i.side !== pinned)
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label={pinned ? "Column frozen, change" : "Freeze column"}
+        aria-expanded={open}
+        title={pinned ? `Frozen ${pinned}` : "Freeze column"}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          "flex h-6 w-6 items-center justify-center rounded-md outline-none transition-all",
+          "hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
+          pinned || open
+            ? "text-primary opacity-100"
+            : "text-muted-foreground/60 opacity-0 group-hover/th:opacity-100"
+        )}
+      >
+        <Pin className={cn("h-3.5 w-3.5", pinned && "fill-current")} />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-30 mt-1 w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {items.map(({ side, label, icon: Icon }) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onPin(side)
+                setOpen(false)
+              }}
+              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs font-medium normal-case tracking-normal hover:bg-muted"
+            >
+              <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -120,6 +215,9 @@ interface DataTableProps<TData, TValue> {
   isSequenceNumber?: boolean
   isSelect?: boolean
   onSelect?: (selected: TData[]) => void
+  /** Show the freeze (pin) button in column headers. Default true */
+  enableColumnPinning?: boolean
+  onColumnPinningChange?: (pinning: ColumnPinningState) => void
 }
 
 export function DataTable<TData, TValue>({
@@ -131,6 +229,8 @@ export function DataTable<TData, TValue>({
   isSequenceNumber = true,
   isSelect = false,
   onSelect,
+  enableColumnPinning = true,
+  onColumnPinningChange,
 }: DataTableProps<TData, TValue>) {
   const calculatedPageCount =
     pagination?.totalData !== undefined && pagination.initialPageSize !== undefined
@@ -140,6 +240,46 @@ export function DataTable<TData, TValue>({
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [isRender, setIsRender] = React.useState(false)
   const [trigerCheck, setTrigerCheck] = React.useState<TData[]>()
+
+  // ─── Column freezing ───────────────────────────────────────────────────────
+  const [userPinning, setUserPinning] = React.useState<ColumnPinningState>(() => {
+    const ids = (side: "left" | "right") =>
+      columns
+        .filter((c) => c.pinned === side)
+        .map((c: any) => (c.id ?? c.accessorKey) as string)
+        .filter(Boolean)
+    return { left: ids("left"), right: ids("right") }
+  })
+
+  // select (+ "No" when something is frozen left) always stay at the far left
+  const columnPinning = React.useMemo<ColumnPinningState>(() => {
+    const userLeft = (userPinning.left ?? []).filter((id) => id !== "select" && id !== "no")
+    return {
+      left: [
+        ...(isSelect ? ["select"] : []),
+        ...(isSequenceNumber && userLeft.length ? ["no"] : []),
+        ...userLeft,
+      ],
+      right: userPinning.right ?? [],
+    }
+  }, [userPinning, isSelect, isSequenceNumber])
+
+  const pinColumn = (id: string, side: "left" | "right" | false) => {
+    const left = (userPinning.left ?? []).filter((c) => c !== id)
+    const right = (userPinning.right ?? []).filter((c) => c !== id)
+    const next = {
+      left: side === "left" ? [...left, id] : left,
+      right: side === "right" ? [id, ...right] : right,
+    }
+    setUserPinning(next)
+    onColumnPinningChange?.(next)
+  }
+
+  // Sticky offsets are measured from the real header widths
+  const tableRef = React.useRef<HTMLTableElement>(null)
+  const headRefs = React.useRef(new Map<string, HTMLTableCellElement>())
+  const [offsets, setOffsets] = React.useState<Record<string, number>>({})
+  const [scroll, setScroll] = React.useState({ start: false, end: false })
 
   const [paginationState, setPaginationState] = React.useState(
     pagination
@@ -168,7 +308,9 @@ export function DataTable<TData, TValue>({
     state: {
       pagination: paginationState,
       sorting,
+      columnPinning,
     },
+    enableColumnPinning: true,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: pagination ? getPaginationRowModel() : undefined,
     onPaginationChange: pagination
@@ -294,13 +436,81 @@ export function DataTable<TData, TValue>({
     columns: modifiedColumns,
   }))
 
+  // Keep the latest onSelect in a ref: an inline callback changes every parent render,
+  // and re-running the effect on that would loop (onSelect → parent setState → new onSelect)
+  const onSelectRef = React.useRef(onSelect)
+  onSelectRef.current = onSelect
+
   React.useEffect(() => {
     setIsRender(true)
     if (!isSelect || !isRender || !table.getRowModel().rows?.length) return
 
     const selectedRows = table?.getSelectedRowModel()?.rows?.map((row) => row?.original) ?? []
-    onSelect?.(selectedRows)
-  }, [table, isSelect, trigerCheck, onSelect])
+    onSelectRef.current?.(selectedRows)
+  }, [table, isSelect, trigerCheck])
+
+  React.useLayoutEffect(() => {
+    const el = tableRef.current
+    if (!el) return
+    const container = el.parentElement
+
+    const measure = () => {
+      const next: Record<string, number> = {}
+      let acc = 0
+      for (const col of table.getLeftLeafColumns()) {
+        next[col.id] = acc
+        acc += headRefs.current.get(col.id)?.getBoundingClientRect().width ?? 0
+      }
+      acc = 0
+      for (const col of [...table.getRightLeafColumns()].reverse()) {
+        next[col.id] = acc
+        acc += headRefs.current.get(col.id)?.getBoundingClientRect().width ?? 0
+      }
+      // ignore sub-pixel jitter so measuring never causes an update loop
+      setOffsets((prev) =>
+        Object.keys(next).length === Object.keys(prev).length &&
+        Object.keys(next).every((k) => prev[k] !== undefined && Math.abs(prev[k]! - next[k]!) < 0.5)
+          ? prev
+          : next
+      )
+      if (container) {
+        const start = container.scrollLeft > 0
+        const end = container.scrollLeft + container.clientWidth < container.scrollWidth - 1
+        setScroll((p) => (p.start === start && p.end === end ? p : { start, end }))
+      }
+    }
+
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    container?.addEventListener("scroll", measure, { passive: true })
+    return () => {
+      ro.disconnect()
+      container?.removeEventListener("scroll", measure)
+    }
+  })
+
+  /** Sticky style + classes for a frozen column (header or body cell). */
+  const pinProps = (column: Column<TData, unknown>, kind: "head" | "cell", selected = false) => {
+    const side = column.getIsPinned()
+    if (!side) return { style: undefined, className: "" }
+    const leaves = column.getLeafColumns()
+    const anchor = side === "left" ? leaves[0] : leaves[leaves.length - 1]
+    const isEdge = side === "left" ? column.getIsLastColumn("left") : column.getIsFirstColumn("right")
+    const showShadow = isEdge && (side === "left" ? scroll.start : scroll.end)
+    return {
+      style: { position: "sticky" as const, [side]: offsets[anchor?.id ?? column.id] ?? 0 },
+      className: cn(
+        kind === "head" ? cn("z-20", PINNED_HEAD_BG) : cn("z-10", selected ? PINNED_CELL_SELECTED_BG : PINNED_CELL_BG),
+        // opaque borders so scrolled content never shows through
+        "transition-shadow border-r-border border-b-border",
+        showShadow &&
+          (side === "left"
+            ? "shadow-[6px_0_8px_-6px_rgb(0_0_0/0.25)]"
+            : "shadow-[-6px_0_8px_-6px_rgb(0_0_0/0.25)]")
+      ),
+    }
+  }
 
   if (loading)
     return <SkeletonTable table={table} columnCount={modifiedColumns.length} rowCount={12} />
@@ -345,13 +555,22 @@ export function DataTable<TData, TValue>({
         </div>
       )}
 
-      <Table className="border-collapse">
+      <Table ref={tableRef} className="border-separate border-spacing-0">
         <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id} className="hover:bg-transparent border-b border-border/60">
-              {headerGroup.headers.map((header) => (
+            <TableRow key={headerGroup.id} className="hover:bg-transparent border-0">
+              {headerGroup.headers.map((header) => {
+                const pin = pinProps(header.column, "head")
+                const isLeaf = headerGroup.depth === indexEnd
+                return (
                 <TableHead
                   key={header.id}
+                  ref={(el) => {
+                    if (!isLeaf) return
+                    if (el) headRefs.current.set(header.column.id, el)
+                    else headRefs.current.delete(header.column.id)
+                  }}
+                  style={pin.style}
                   colSpan={header?.colSpan}
                   aria-sort={
                     header.column.getIsSorted() === "asc"
@@ -363,10 +582,11 @@ export function DataTable<TData, TValue>({
                           : undefined
                   }
                   className={cn(
-                    "h-11 py-1.5 align-middle whitespace-normal",
+                    "group/th relative h-11 border-b border-b-border/60 py-1.5 align-middle whitespace-normal",
                     header.id === "select" && isSelect
-                      ? "w-[52px] bg-muted/50 sticky left-0 z-10"
-                      : "border-border/40 border-r last:border-r-0",
+                      ? "w-[52px]"
+                      : "border-r border-r-border/40 last:border-r-0",
+                    pin.className,
                     header.column.id === "no" && "w-14",
                     (header.column.columnDef as any).headerClassName
                   )}
@@ -408,21 +628,35 @@ export function DataTable<TData, TValue>({
                       </div>
                     </div>
                   ) : header.isPlaceholder ? null : (
-                    <HeaderLabel
-                      header={header}
-                      isGroup={headerGroup.depth !== indexEnd}
-                      onSort={(next) => {
-                        setSorting(next)
-                        onSortingChange?.(next)
-                      }}
-                    />
+                    <div className="flex items-center gap-1">
+                      <div className="min-w-0 flex-1">
+                        <HeaderLabel
+                          header={header}
+                          isGroup={!isLeaf}
+                          onSort={(next) => {
+                            setSorting(next)
+                            onSortingChange?.(next)
+                          }}
+                        />
+                      </div>
+                      {enableColumnPinning &&
+                        isLeaf &&
+                        header.column.id !== "no" &&
+                        header.column.getCanPin() && (
+                          <PinMenu
+                            column={header.column}
+                            onPin={(side) => pinColumn(header.column.id, side)}
+                          />
+                        )}
+                    </div>
                   )}
                 </TableHead>
-              ))}
+                )
+              })}
             </TableRow>
           ))}
         </TableHeader>
-        <TableBody>
+        <TableBody className="[&_tr:last-child>td]:border-b-0">
           {table?.getRowModel().rows?.length ? (
             table?.getRowModel().rows.map((row) => {
               const isSelected = row.getIsSelected()
@@ -431,22 +665,28 @@ export function DataTable<TData, TValue>({
                   key={row.id}
                   data-state={isSelected && "selected"}
                   className={cn(
-                    "transition-colors duration-150",
+                    "group/row border-0 transition-colors duration-150",
                     isSelected && "bg-primary/[0.03] hover:bg-primary/[0.06]"
                   )}
                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      key={cell.id}
-                      className={cn(
-                        cell.column.id === "select"
-                          ? "sticky left-0 z-10 w-[52px] bg-inherit"
-                          : "border-border/40 border-r last:border-r-0"
-                      )}
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
+                  {row.getVisibleCells().map((cell) => {
+                    const pin = pinProps(cell.column, "cell", isSelected)
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        style={pin.style}
+                        className={cn(
+                          "border-b border-b-border/70",
+                          cell.column.id === "select"
+                            ? "w-[52px]"
+                            : "border-r border-r-border/40 last:border-r-0",
+                          pin.className
+                        )}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    )
+                  })}
                 </TableRow>
               )
             })
