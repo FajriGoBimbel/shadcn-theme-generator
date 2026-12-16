@@ -500,6 +500,8 @@ export default function Form() {
                           { prop: "maxDisplay", type: "number", def: "3", desc: "Chips shown before +N more" },
                           { prop: "maxSelected", type: "number", def: "undefined", desc: "Hard limit on selections" },
                           { prop: "disabled", type: "boolean", def: "false", desc: "Disable the whole control" },
+                          { prop: "required", type: "boolean", def: "false", desc: "Require a selection (native form validation)" },
+                          { prop: "name", type: "string", def: "undefined", desc: "Form field name for submitted values" },
                           { prop: "searchable", type: "boolean", def: "true", desc: "Show the search input" },
                           { prop: "showToolbar", type: "boolean", def: "true", desc: "Show select-all / clear toolbar" },
                           { prop: "className", type: "string", def: "undefined", desc: "Extra class for the trigger" },

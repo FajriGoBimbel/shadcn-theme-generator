@@ -39,6 +39,10 @@ export interface MultiSelectProps {
   maxSelected?: number;
   /** Disable the whole control */
   disabled?: boolean;
+  /** Require at least one selection for native form validation */
+  required?: boolean;
+  /** Form field name; each selected value is submitted under this name */
+  name?: string;
   /** Enable the search input (default: true) */
   searchable?: boolean;
   /** Show a "Select all / Clear" toolbar (default: true) */
@@ -63,6 +67,8 @@ export function MultiSelect({
   maxDisplay = 3,
   maxSelected,
   disabled = false,
+  required = false,
+  name,
   searchable = true,
   showToolbar = true,
   className,
@@ -74,9 +80,11 @@ export function MultiSelect({
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [invalid, setInvalid] = React.useState(false);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   const setSelected = React.useCallback(
     (next: string[]) => {
@@ -183,6 +191,10 @@ export function MultiSelect({
   const visibleChips = selectedOptions.slice(0, maxDisplay);
   const overflowCount = selectedOptions.length - visibleChips.length;
 
+  // Invalid state comes from a failed native form validation and clears once
+  // the user selects something.
+  const showInvalid = required && invalid && selected.length === 0;
+
   const allSelected =
     options.filter((o) => !o.disabled).length > 0 &&
     options.filter((o) => !o.disabled).every((o) => selected.includes(o.value));
@@ -191,17 +203,21 @@ export function MultiSelect({
     <div ref={containerRef} className={cn("relative w-full", className)}>
       {/* Trigger */}
       <button
+        ref={triggerRef}
         type="button"
         role="combobox"
         aria-expanded={open}
         aria-haspopup="listbox"
+        aria-required={required || undefined}
+        aria-invalid={showInvalid || undefined}
         disabled={disabled}
         onClick={() => !disabled && setOpen((o) => !o)}
         className={cn(
           "flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition-colors",
           "hover:bg-accent/40 focus:outline-none focus-visible:ring-1 focus-visible:ring-ring",
           disabled && "cursor-not-allowed opacity-50",
-          open && "ring-1 ring-ring"
+          open && "ring-1 ring-ring",
+          showInvalid && "border-destructive ring-1 ring-destructive"
         )}
       >
         <div className="flex flex-1 flex-wrap items-center gap-1 overflow-hidden">
@@ -263,6 +279,25 @@ export function MultiSelect({
           />
         </div>
       </button>
+
+      {/* Native form integration: a visually hidden input carries `required`
+          so browser validation (and its message bubble) works. A
+          type="hidden" input would be skipped by constraint validation. */}
+      <input
+        tabIndex={-1}
+        aria-hidden
+        required={required}
+        disabled={disabled}
+        value={selected.length > 0 ? "selected" : ""}
+        onChange={() => {}}
+        onInvalid={() => setInvalid(true)}
+        onFocus={() => triggerRef.current?.focus()}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px w-full opacity-0"
+      />
+      {name &&
+        selected.map((v) => (
+          <input key={v} type="hidden" name={name} value={v} disabled={disabled} />
+        ))}
 
       {/* Dropdown */}
       {open && (
